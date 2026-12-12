@@ -1,0 +1,1109 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>比赛计分</title>
+<style>
+  :root {
+    --bg: #f5f6f8;
+    --card: #fff;
+    --ink: #333;
+    --sub: #999;
+    --line: #e8e8e8;
+    --accent: #3a6ff0;
+    --accent-soft: #eef3fe;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+    background: var(--bg); color: var(--ink);
+    padding-bottom: 70px; -webkit-tap-highlight-color: transparent;
+  }
+  .wrap { max-width: 900px; margin: 0 auto; }
+
+  /* 顶部索引 */
+  .tabs {
+    position: sticky; top: 0; z-index: 10;
+    background: var(--bg);
+    display: flex; gap: 32px;
+    padding: 18px 20px 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .tab {
+    font-size: 16px; color: var(--sub); cursor: pointer;
+    padding: 10px 2px 12px; border: none; background: none;
+    border-bottom: 2px solid transparent; font-family: inherit;
+    transition: color .15s, border-color .15s;
+  }
+  .tab.active { color: var(--ink); font-weight: 600; border-bottom-color: var(--accent); }
+
+  /* 双页切换（独立页面，切换流畅） */
+  .page { display: none; padding: 20px; }
+  .page.active { display: block; animation: fadeIn .12s ease; }
+  @keyframes fadeIn { from { opacity: .35; } to { opacity: 1; } }
+
+  /* 录入页 */
+  .group-card {
+    background: var(--card); border: 1px solid var(--line); border-radius: 10px;
+    padding: 14px 16px; margin-bottom: 12px;
+    content-visibility: auto; contain-intrinsic-size: auto 150px; /* 多组时渲染更轻 */
+  }
+  .group-head { display: flex; align-items: center; margin-bottom: 10px; }
+  .group-name {
+    font-size: 15px; font-weight: 600; border: none; outline: none;
+    background: none; color: var(--ink); width: 200px; padding: 2px 0;
+  }
+  .del {
+    margin-left: auto; border: none; background: none; color: #c33;
+    font-size: 16px; cursor: pointer; padding: 4px 8px; font-family: inherit;
+  }
+  .score-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  @media (max-width: 640px) { .score-grid { grid-template-columns: 1fr; } }
+  .cell-label { font-size: 12px; color: var(--sub); margin-bottom: 4px; display: flex; justify-content: space-between; }
+  textarea {
+    width: 100%; height: 60px; resize: vertical;
+    border: 1px solid var(--line); border-radius: 8px;
+    padding: 8px 10px; font-size: 15px; font-family: inherit;
+    outline: none; background: #fff; line-height: 1.6; color: var(--ink);
+  }
+  textarea:focus { border-color: var(--accent); }
+  .bad { color: #c33; font-size: 11px; margin-top: 3px; display: none; }
+  .warn {
+    color: #c33; font-size: 13px; background: #fdf1f0;
+    border-radius: 8px; padding: 9px 12px; margin-bottom: 12px; line-height: 1.6;
+  }
+
+  .toolbar { display: flex; gap: 10px; }
+  /* 录入页工具栏吸底：组多时「计算」始终一屏可达 */
+  #pageInput .toolbar {
+    position: sticky; bottom: 0; z-index: 5;
+    padding: 10px 0 6px; background: var(--bg);
+  }
+  .btn {
+    border: none; border-radius: 8px; padding: 11px 24px;
+    font-size: 15px; cursor: pointer; font-family: inherit; font-weight: 500;
+    touch-action: manipulation; transition: transform .08s;
+  }
+  .btn:active { transform: scale(.97); }
+  .tab { touch-action: manipulation; }
+  .del { touch-action: manipulation; }
+  .btn-main { background: var(--accent); color: #fff; }
+  .btn-plain { background: var(--card); color: var(--ink); border: 1px solid var(--line); }
+
+  /* 成绩表页 */
+  #resultArea { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  table { border-collapse: collapse; width: 100%; background: var(--card); font-size: 15px; }
+  th, td { border: 1px solid var(--line); padding: 11px 10px; text-align: center; }
+  th { background: var(--accent-soft); color: #456; font-weight: 600; font-size: 14px; position: sticky; top: 0; }
+  td:first-child { font-weight: 600; }
+  td.blank { background: #fff; padding: 6px; }
+  /* 名次列：等宽数字，窄一点，让八列在手机上也能摆开 */
+  .rank { width: 56px; color: #456; font-variant-numeric: tabular-nums; font-weight: 600; }
+  th.rank { white-space: nowrap; }
+  .fin {
+    width: 100%; max-width: 180px; border: none; outline: none; background: transparent;
+    text-align: center; font-size: 15px; font-family: inherit; color: var(--ink);
+    border-bottom: 1px dashed #ccc; padding: 5px 0;
+  }
+  .fin:focus { border-bottom-color: var(--accent); }
+  /* 成绩框里出现非数字内容时标红，避免脏值静默进表 */
+  .fin.invalid { border-bottom-color: #c33; color: #c33; }
+  .empty { color: var(--sub); text-align: center; padding: 60px 0; font-size: 14px; }
+
+  /* 协作栏 */
+  .cloud-bar {
+    display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+    background: var(--card); border: 1px solid var(--line); border-radius: 10px;
+    padding: 10px 12px; margin-bottom: 12px; font-size: 13px;
+  }
+  .cloud-bar input {
+    flex: 1; min-width: 130px; border: 1px solid var(--line); border-radius: 8px;
+    padding: 8px 10px; font-size: 15px; outline: none; font-family: inherit;
+    text-transform: uppercase; background: #fff; color: var(--ink);
+  }
+  .cloud-bar input:focus { border-color: var(--accent); }
+  .cloud-bar .btn { padding: 8px 14px; font-size: 13px; }
+  .cloud-tag { color: var(--sub); }
+  .cloud-code { font-weight: 700; letter-spacing: 2px; color: var(--accent); }
+  .cloud-note { width: 100%; color: var(--sub); font-size: 11px; margin-top: 2px; }
+  .cloud-ok { color: #2a8; }
+  .cloud-bad { color: #c33; }
+
+  .toast {
+    position: fixed; left: 50%; bottom: 90px; transform: translateX(-50%);
+    background: #333; color: #fff; font-size: 13px; padding: 9px 20px;
+    border-radius: 20px; opacity: 0; pointer-events: none; transition: opacity .2s;
+  }
+  .toast.show { opacity: .92; }
+  .toast-btn {
+    pointer-events: auto; margin-left: 10px;
+    background: rgba(255,255,255,.18); color: #fff;
+    border: 1px solid rgba(255,255,255,.5); border-radius: 12px;
+    padding: 2px 12px; font-size: 12px; cursor: pointer; font-family: inherit;
+  }
+
+  /* 手机适配 */
+  @media (max-width: 640px) {
+    .page { padding: 12px; }
+    .tabs { gap: 20px; padding: 14px 14px 0; }
+    .tab { font-size: 15px; }
+    textarea { font-size: 16px; } /* 避免 iOS 聚焦时缩放 */
+    th, td { padding: 8px 5px; font-size: 13px; }
+    th { white-space: nowrap; }
+    table { min-width: 0; }
+    .fin { font-size: 13px; }
+    .rank { width: 30px; padding: 8px 2px; font-size: 12px; }
+    td:first-child { max-width: 96px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .group-name { width: 150px; font-size: 14px; }
+    .btn { padding: 10px 16px; font-size: 14px; }
+  }
+
+  @media print {
+    body { background: #fff; padding: 0; }
+    .tabs, .toolbar, .toast, #pageInput { display: none !important; }
+    .page { padding: 0; }
+    #resultArea { overflow: visible; }
+    table { min-width: 0; }
+    th { position: static; }
+    /* 打印成纸面表格：去掉输入框的虚线和聚焦色，只留数字 */
+    .fin, .fin:focus { border-bottom-color: transparent; background: transparent; }
+  }</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="tabs">
+    <button class="tab active" id="tab1" onclick="go(1)">录入分数</button>
+    <button class="tab" id="tab2" onclick="go(2)">成绩表</button>
+  </div>
+
+  <div class="page active" id="pageInput">
+      <div id="cloudBar" class="cloud-bar"><span class="cloud-tag">协作加载中…</span></div>
+      <div id="groups"></div>
+      <div class="toolbar">
+        <button class="btn btn-plain" onclick="addGroup()">添加一组</button>
+        <button class="btn btn-main" onclick="calc()">计算</button>
+        <button class="btn btn-plain" onclick="clearAll()">清空全部</button>
+      </div>
+  </div>
+
+  <div class="page" id="pageResult">
+      <div class="toolbar" style="margin-bottom:14px;">
+        <button class="btn btn-plain" onclick="copyTable()">复制表格</button>
+        <button class="btn btn-plain" onclick="printTable()">打印</button>
+      </div>
+      <div id="resultArea"><div class="empty">录入分数后点击「计算」，结果将显示在这里</div></div>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+<div style="text-align:center;color:#bbb;font-size:11px;padding:14px 0 4px;">计分器 版本 20261211-1300</div>
+
+<script>
+let seq = 0;
+let page = 1;
+
+// 翻页保留各页滚动位置（fresh=true 时回到顶部）
+const scrollMemo = { 1: 0, 2: 0 };
+function go(n, fresh) {
+  scrollMemo[page] = window.scrollY;
+  page = n;
+  document.getElementById("pageInput").classList.toggle("active", n === 1);
+  document.getElementById("pageResult").classList.toggle("active", n === 2);
+  document.getElementById("tab1").classList.toggle("active", n === 1);
+  document.getElementById("tab2").classList.toggle("active", n === 2);
+  // 每次进入成绩表页都从当前状态重建，保证协作同步的改动立刻可见
+  if (n === 2) renderResultPage();
+  window.scrollTo(0, fresh ? 0 : (scrollMemo[n] || 0));
+}
+
+// 从最新状态重建成绩表（协作同步/切页时调用，成绩默认值逻辑与 calc 一致）
+function renderResultPage() {
+  const rows = collect();
+  if (!rows) return;
+  const dataRows = rows.filter(r => r.hasData);
+  if (!dataRows.length) {
+    lastRows = null;
+    document.getElementById("resultArea").innerHTML = '<div class="empty">录入分数后点击「计算」，结果将显示在这里</div>';
+    return;
+  }
+  let changed = false;
+  dataRows.forEach(r => {
+    if (!editedFinals[r.uid] && r.proAvg !== null) {
+      if (savedFinals[r.uid] !== fmt(r.proAvg)) { changed = true; stamp(r.uid + ".fin"); }
+      savedFinals[r.uid] = fmt(r.proAvg);
+    }
+  });
+  lastRows = dataRows;
+  if (changed) save();
+  document.getElementById("resultArea").innerHTML = buildTableHTML(dataRows);
+}
+
+// 左右滑动切换页面（输入框内、成绩表横向滚动区、顶部标签栏滑动都不触发，避免误翻页）
+let sx = 0, sy = 0;
+document.addEventListener("touchstart", e => {
+  if (e.target.closest("textarea, input, #resultArea, table, .tabs")) { sx = null; return; }
+  sx = e.touches[0].clientX; sy = e.touches[0].clientY;
+}, { passive: true });
+document.addEventListener("touchend", e => {
+  if (sx === null) return;
+  const dx = e.changedTouches[0].clientX - sx;
+  const dy = e.changedTouches[0].clientY - sy;
+  if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) {
+    if (dx < 0 && page === 1) go(2);
+    if (dx > 0 && page === 2) go(1);
+  }
+}, { passive: true });
+
+// uid 全局唯一（含随机段），多设备协作时不会撞键
+function nextUid() { return "g" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
+
+// 新组默认编号：取现有「第 N 组」的最大值 +1，避免删中间组后重号；
+// 绝不能用全局 seq——云端同步会反复重建已有组，seq 会累加成第 120 组
+function nextDisplayNo() {
+  const names = [...document.querySelectorAll("#groups .group-card .group-name")].map(el => String(el.value || ""));
+  let max = 0;
+  names.forEach(v => {
+    const m = v.match(/^\s*第\s*(\d+)\s*组\s*$/);
+    if (m) max = Math.max(max, parseInt(m[1], 10) || 0);
+  });
+  return max ? max + 1 : names.length + 1;
+}
+
+function addGroup(data, noSave, atIndex) {
+  seq++;
+  const displayNo = nextDisplayNo();
+  const uid = data && data.uid ? String(data.uid) : String(nextUid());
+  const div = document.createElement("div");
+  div.className = "group-card";
+  div.id = "g" + seq;
+  div.dataset.uid = uid;
+  div.innerHTML = `
+    <div class="group-head">
+      <input class="group-name" value="${data && data.name ? escapeHtml(data.name) : "第 " + displayNo + " 组"}">
+      <button class="del" title="删除" onclick="this.closest('.group-card').remove()">删</button>
+    </div>
+    <div class="score-grid">
+      <div>
+        <div class="cell-label"><span>音协分</span><span id="cp${seq}"></span></div>
+        <textarea id="p${seq}" oninput="liveCount(${seq})">${data && data.p ? escapeHtml(data.p) : ""}</textarea>
+        <div class="bad" id="ip${seq}"></div>
+      </div>
+      <div>
+        <div class="cell-label"><span>民主分</span><span id="cd${seq}"></span></div>
+        <textarea id="d${seq}" oninput="liveCount(${seq})">${data && data.d ? escapeHtml(data.d) : ""}</textarea>
+        <div class="bad" id="id${seq}"></div>
+      </div>
+    </div>`;
+  const container = document.getElementById("groups");
+  // 撤销删除时插回原位置，避免恢复后组序被打乱
+  if (atIndex !== undefined && atIndex !== null && atIndex < container.children.length) {
+    container.insertBefore(div, container.children[atIndex]);
+  } else {
+    container.appendChild(div);
+  }
+  if (data) liveCount(seq);
+  if (!noSave) save();
+}
+
+// 计数/校验合并到渲染帧执行，快速打字零卡顿
+let liveQueue = new Set(), liveRAF = 0;
+function liveCount(i) {
+  liveQueue.add(i);
+  if (liveRAF) return;
+  liveRAF = requestAnimationFrame(() => {
+    liveRAF = 0;
+    liveQueue.forEach(k => doLiveCount(k));
+    liveQueue.clear();
+  });
+}
+
+function doLiveCount(i) {
+  // 协作重建可能在 rAF 执行前换掉整批卡片，编号指向的元素可能已不存在
+  const ep = document.getElementById("p" + i), ed = document.getElementById("d" + i);
+  if (!ep || !ed) return;
+  const rp = parseScores(ep.value);
+  const rd = parseScores(ed.value);
+  const cp = document.getElementById("cp" + i), cd = document.getElementById("cd" + i);
+  if (cp) cp.textContent = rp.scores.length ? rp.scores.length + " 个" : "";
+  if (cd) cd.textContent = rd.scores.length ? rd.scores.length + " 个" : "";
+  showBad("ip" + i, rp.bad, outOfRange(rp.scores), rp.scores.length);
+  showBad("id" + i, rd.bad, outOfRange(rd.scores), rd.scores.length);
+}
+
+// 分数应在 60~100 区间，超出视为疑似录入错误，红色提醒
+function outOfRange(arr) {
+  return arr.filter(v => v < 60 || v > 100);
+}
+
+function showBad(id, bad, out, n) {
+  const el = document.getElementById(id);
+  const parts = [];
+  if (bad.length) parts.push("跳过：" + bad.join(" "));
+  if (out.length) parts.push("不在 60~100：" + out.join(" "));
+  if (n > 40) parts.push("已有 " + n + " 个，超过 40 个请确认是否误贴");
+  if (parts.length) { el.style.display = "block"; el.textContent = parts.join("；"); }
+  else el.style.display = "none";
+}
+
+function parseScores(text) {
+  const scores = [], bad = [];
+  if (!text) return { scores, bad };
+  // 全角数字/点转半角、去掉"分"字，兼容中文输入习惯
+  const norm = String(text)
+    .replace(/[０-９]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0))
+    .replace(/．/g, ".")
+    .replace(/分/g, "");
+  // 每个片段必须是完整数字（90 / 90.5 / .5 / 90. 都算），"90abc" 以前被 parseFloat 静默读成 90，现在归入跳过
+  const NUM = /^(?:\d+(?:\.\d*)?|\.\d+)$/;
+  norm.split(/[,，、;；\s]+/).forEach(tok => {
+    if (!tok) return;
+    if (NUM.test(tok)) {
+      const v = parseFloat(tok);
+      if (isFinite(v)) { scores.push(v); return; }
+    }
+    bad.push(tok);
+  });
+  return { scores, bad };
+}
+
+// 合并后去掉一个最高分、一个最低分取平均；总数 ≤ 2 时直接平均
+function trimmedMean(arr) {
+  if (!arr.length) return null;
+  if (arr.length <= 2) return mean(arr);
+  const s = arr.slice().sort((a, b) => a - b);
+  s.pop(); s.shift();
+  return mean(s);
+}
+
+function mean(arr) { return arr.reduce((a, b) => a + b, 0) / arr.length; }
+
+function fmt(v) {
+  if (v === null) return "—";
+  return (Math.round((v + Number.EPSILON) * 100) / 100).toFixed(2);
+}
+
+function collect() {
+  const cards = document.querySelectorAll(".group-card");
+  if (!cards.length) { toast("请先添加一组"); return null; }
+  const rows = [];
+  cards.forEach(card => {
+    const id = card.id.slice(1);
+    const name = card.querySelector(".group-name").value.trim() || "未命名组";
+    const rp = parseScores(document.getElementById("p" + id).value);
+    const rd = parseScores(document.getElementById("d" + id).value);
+    const all = rp.scores.concat(rd.scores);
+    // 单次遍历求和与极值（避免展开语法的栈开销，数据量大时更快更稳）
+    let sum = 0, mx = null, mn = null;
+    for (const v of all) {
+      sum += v;
+      if (mx === null || v > mx) mx = v;
+      if (mn === null || v < mn) mn = v;
+    }
+    let psum = 0, pmx = null, pmn = null;
+    for (const v of rp.scores) {
+      psum += v;
+      if (pmx === null || v > pmx) pmx = v;
+      if (pmn === null || v < pmn) pmn = v;
+    }
+    rows.push({
+      uid: card.dataset.uid,
+      name,
+      proAvg: rp.scores.length ? psum / rp.scores.length : null,
+      trimAvg: trimmedMean(all),
+      max: mx,
+      min: mn,
+      proMax: pmx,
+      proMin: pmn,
+      out: outOfRange(rp.scores).concat(outOfRange(rd.scores)),
+      over: rp.scores.length > 40 || rd.scores.length > 40,
+      hasData: all.length > 0
+    });
+  });
+  return rows;
+}
+
+let lastRows = null;
+
+// —— 自动保存 / 恢复 ——
+let restoring = false;  // 恢复历史数据期间静默，避免逐组重复写入
+function save() {
+  if (restoring) return;
+  try {
+    localStorage.setItem("scoreState", JSON.stringify(gatherState()));
+  } catch (e) { /* 存储不可用时静默 */ }
+  pushCloud();
+}
+
+// 从当前 DOM 与状态收集完整数据（本地保存与云端同步共用）
+function gatherState() {
+  const groups = [...document.querySelectorAll(".group-card")].map(card => ({
+    uid: card.dataset.uid,
+    name: card.querySelector(".group-name").value,
+    p: card.querySelector("textarea[id^='p']").value,
+    d: card.querySelector("textarea[id^='d']").value
+  }));
+  return { groups, finals: savedFinals, edited: editedFinals, ts: fieldTs, deleted: deletedUids };
+}
+
+function load() {
+  try {
+    const s = JSON.parse(localStorage.getItem("scoreState") || "null");
+    if (s && s.groups && s.groups.length) {
+      document.getElementById("groups").innerHTML = "";
+      restoring = true;
+      savedFinals = {};
+      editedFinals = (s.edited && typeof s.edited === "object") ? s.edited : {};
+      fieldTs = (s.ts && typeof s.ts === "object") ? s.ts : {};
+      deletedUids = (s.deleted && typeof s.deleted === "object") ? s.deleted : {};
+      s.groups.forEach((g, i) => {
+        if (!g.uid) g.uid = String(nextUid());
+        // 兼容旧版按位置存储的成绩数组
+        const fv = Array.isArray(s.finals) ? (s.finals[i] || "") : ((s.finals || {})[g.uid] || "");
+        savedFinals[g.uid] = fv;
+        // 旧存档没有 edited 标记：非空成绩视为用户手填，重算时不被音协均分覆盖
+        if (fv && !editedFinals[g.uid]) editedFinals[g.uid] = true;
+      });
+      s.groups.forEach(g => addGroup(g));
+      restoring = false;
+      return true;
+    }
+  } catch (e) { restoring = false; /* 数据损坏时忽略，用默认空表 */ }
+  return false;
+}
+let savedFinals = {};
+let editedFinals = {};  // 手动改过成绩的组（uid -> true），未改过的组重算时自动重置为音协均分
+// 字段级时间戳 + 删除墓碑：多人同时编辑不同组时按字段合并，绝不整表互相覆盖
+let fieldTs = {};      // key "uid.field" -> 最后修改时刻
+let deletedUids = {};  // key uid -> 删除时刻
+function stamp(key) { fieldTs[key] = Date.now(); }
+
+function calc() {
+  const rows = collect();
+  if (!rows) return;
+  const dataRows = rows.filter(r => r.hasData);
+  if (!dataRows.length) {
+    lastRows = null;
+    document.getElementById("resultArea").innerHTML = '<div class="empty">录入分数后点击「计算」，结果将显示在这里</div>';
+    toast("没有任何分数数据");
+    return;
+  }
+  // 未手动改过成绩的组，默认填入音协均分（保留可修改）；无音协分（proAvg 为空）则留空
+  let changed = false;
+  dataRows.forEach(r => {
+    if (!editedFinals[r.uid] && r.proAvg !== null) {
+      if (savedFinals[r.uid] !== fmt(r.proAvg)) { changed = true; stamp(r.uid + ".fin"); }
+      savedFinals[r.uid] = fmt(r.proAvg);
+    }
+  });
+  lastRows = dataRows;
+  if (changed) save();
+  // go(2) 内部会调 renderResultPage 从最新状态重建，这里不再重复生成一遍表格
+  go(2, true);
+  // 自动聚焦第一个成绩框，直接开填（配合回车跳格全程免鼠标）
+  const firstFin = document.querySelector("#resultArea input.fin");
+  if (firstFin) setTimeout(() => firstFin.focus(), 60);
+  toast("已生成");
+}
+
+// 按成绩降序排名：同分并列（1、1、3），空值或非法值不参与排名
+function ranksOf(vals) {
+  const list = [];
+  vals.forEach((v, i) => { if (v !== null) list.push({ v, i }); });
+  list.sort((a, b) => b.v - a.v);
+  const out = vals.map(() => null);
+  let prev = null, prevRank = 0;
+  list.forEach((x, k) => {
+    const rank = (prev !== null && x.v === prev) ? prevRank : k + 1;
+    out[x.i] = rank;
+    prev = x.v; prevRank = rank;
+  });
+  return out;
+}
+
+// 极值标记：vals 为全组数字（未填为 null），v 为当前组的数值
+function cmpTags(vals, v) {
+  const valid = vals.filter(x => x !== null);
+  if (valid.length < 2 || v === null) return "";
+  const tags = [];
+  if (v === Math.max(...valid)) tags.push("max");
+  if (v === Math.min(...valid)) tags.push("min");
+  return tags.join(" / ");
+}
+
+// 从当前状态渲染成绩表（成绩/极值始终最新，不依赖 DOM）
+function buildTableHTML(rows) {
+  let html = "";
+  const warnGroups = rows.filter(r => r.out.length || r.over);
+  if (warnGroups.length) {
+    html += `<div class="warn">注意：${warnGroups.map(r => escapeHtml(r.name)).join("、")} 有分数不在 60~100 范围内或数量超过 40 个，请回录入页核对后再采用结果</div>`;
+  }
+  // 组名重复提醒：重名会导致统计归属混淆
+  const nameCount = {};
+  rows.forEach(r => { nameCount[r.name] = (nameCount[r.name] || 0) + 1; });
+  const dups = Object.keys(nameCount).filter(k => nameCount[k] > 1);
+  if (dups.length) {
+    html += `<div class="warn" style="background:#fff8e6;color:#8a6d1a;">注意：组名重复（${dups.map(escapeHtml).join("、")}），建议改成唯一名称以免统计混淆</div>`;
+  }
+  const vals = rows.map(r => { const v = parseFloat(savedFinals[r.uid]); return isNaN(v) ? null : v; });
+  const ranks = ranksOf(vals);
+  html += `<table><tr><th>组别</th><th class="rank">名次</th><th>成绩</th><th>极值</th><th>原始</th><th>音协</th><th>最高</th><th>最低</th></tr>`;
+  rows.forEach((r, i) => {
+    const finVal = savedFinals[r.uid] ? escapeHtml(savedFinals[r.uid]) : "";
+    html += `<tr><td>${escapeHtml(r.name)}</td><td class="rank" id="rank${i}">${ranks[i] === null ? "—" : ranks[i]}</td><td class="blank"><input class="fin" data-uid="${r.uid}" id="fin${i}" inputmode="decimal" enterkeyhint="next" autocomplete="off" value="${finVal}"></td><td id="cmp${i}" style="color:#456;">${cmpTags(vals, vals[i]) || "—"}</td><td>${fmt(r.trimAvg)}</td><td>${fmt(r.proAvg)}</td><td>${fmt(r.max)}</td><td>${fmt(r.min)}</td></tr>`;
+  });
+  html += `</table><div style="font-size:11px;color:#999;margin-top:8px;">名次：按成绩降序，同分并列；原始：去最高分、最低分后的平均；音协：音协分平均；成绩填写后，极值列自动标出 max / min</div>`;
+  return html;
+}
+
+// 跨组比较最终成绩：最高标 max，最低标 min，同时刷新名次（数据源：savedFinals）
+function updateCmp() {
+  if (!lastRows) return;
+  const vals = lastRows.map(r => { const v = parseFloat(savedFinals[r.uid]); return isNaN(v) ? null : v; });
+  const ranks = ranksOf(vals);
+  lastRows.forEach((r, i) => {
+    const el = document.getElementById("cmp" + i);
+    if (el) el.textContent = cmpTags(vals, vals[i]) || "—";
+    const rk = document.getElementById("rank" + i);
+    if (rk) rk.textContent = ranks[i] === null ? "—" : ranks[i];
+  });
+}
+
+function copyTable() {
+  const rows = collect();
+  if (!rows) return;
+  const dataRows = rows.filter(r => r.hasData);
+  if (!dataRows.length) { toast("没有任何分数数据"); return; }
+  const vals = dataRows.map(r => { const v = parseFloat(savedFinals[r.uid]); return isNaN(v) ? null : v; });
+  const ranks = ranksOf(vals);
+  const lines = [["组别", "名次", "成绩", "极值", "原始", "音协", "最高", "最低"]];
+  dataRows.forEach((r, i) => {
+    // 组名里的制表符/换行会破坏 TSV 列对齐，替换为空格
+    const safeName = r.name.replace(/[\t\n\r]+/g, " ");
+    lines.push([safeName, ranks[i] === null ? "—" : String(ranks[i]), savedFinals[r.uid] || "", cmpTags(vals, vals[i]) || "—", fmt(r.trimAvg), fmt(r.proAvg), fmt(r.max), fmt(r.min)]);
+  });
+  const tsv = lines.map(l => l.join("\t")).join("\n");
+  // 离线 file:// 下 navigator.clipboard 可能不存在，直接兜底，避免抛错导致复制失效
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(tsv).then(() => toast("已复制"), () => legacyCopy(tsv));
+  } else {
+    legacyCopy(tsv);
+  }
+}
+function legacyCopy(tsv) {
+  const ta = document.createElement("textarea");
+  ta.value = tsv;
+  ta.style.position = "fixed";
+  ta.style.opacity = "0";
+  document.body.appendChild(ta);
+  ta.select();
+  let ok = false;
+  try { ok = document.execCommand("copy"); } catch (e) {}
+  ta.remove();
+  toast(ok ? "已复制" : "复制失败，请手动选择表格");
+}
+
+// 打印成绩表：先按最新状态重建一遍，避免打印到被协作改过之前的旧值
+function printTable() {
+  const rows = collect();
+  if (!rows) return;
+  if (!rows.some(r => r.hasData)) { toast("没有任何分数数据"); return; }
+  renderResultPage();
+  setTimeout(() => { try { window.print(); } catch (e) {} }, 60);
+}
+
+function escapeHtml(s) { return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
+
+function clearAll() {
+  if (!window.confirm || !confirm("确定清空所有组和分数？此操作不可恢复")) return;  try { localStorage.removeItem("scoreState"); } catch (e) {}
+  // 现有各组打删除墓碑，云端合并时不会把它们重新合并回来
+  const now = Date.now();
+  [...document.querySelectorAll(".group-card")].forEach(c => { deletedUids[c.dataset.uid] = now; });
+  document.getElementById("groups").innerHTML = "";
+  // 清空时一并失效旧的删除撤销，避免之后误把已清空的数据恢复回来
+  lastDeleted = null; toastAction = null;
+  clearTimeout(toastTimer);
+  document.getElementById("toast").classList.remove("show");
+  seq = 0; lastRows = null; savedFinals = {}; editedFinals = {};
+  fieldTs = {}; pushedSig = null; lastRemote = null;
+  addGroup();
+  document.getElementById("resultArea").innerHTML = '<div class="empty">录入分数后点击「计算」，结果将显示在这里</div>';
+  go(1, true);
+  toast("已清空");
+}
+
+// 成绩框内回车 / 上下方向键跳到上下一组的成绩框；录入页 Ctrl/Cmd+Enter 直接出成绩表
+let navRows = () => (lastRows ? lastRows.length : 0);
+document.addEventListener("keydown", e => {
+  if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+    if (page === 1) { e.preventDefault(); calc(); }
+    return;
+  }
+  if (!e.target.classList || !e.target.classList.contains("fin")) return;
+  if (e.key !== "Enter" && e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+  e.preventDefault();
+  const n = navRows();
+  if (!n) return;
+  const i = parseInt(e.target.id.slice(3), 10);
+  const next = e.key === "ArrowUp" ? (i - 1 + n) % n : (i + 1) % n;
+  const el = document.getElementById("fin" + next);
+  if (el) { el.focus(); el.select(); }
+});
+
+let toastTimer, toastAction = null;
+function toast(msg) { showToast(msg, null, 1800); }
+// 带撤销按钮的提示（误删恢复用，停留更久）
+function toastUndo(msg, fn) { showToast(msg, fn, 5000); }
+function showToast(msg, fn, ms) {
+  const t = document.getElementById("toast");
+  t.innerHTML = "";
+  const span = document.createElement("span");
+  span.textContent = msg;
+  t.appendChild(span);
+  toastAction = fn;
+  if (fn) {
+    const btn = document.createElement("button");
+    btn.textContent = "撤销";
+    btn.className = "toast-btn";
+    btn.onclick = () => {
+      clearTimeout(toastTimer);
+      t.classList.remove("show");
+      const f = toastAction; toastAction = null;
+      if (f) f();
+    };
+    t.appendChild(btn);
+  }
+  t.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { t.classList.remove("show"); toastAction = null; }, ms);
+}
+
+// 成绩框内容不是纯数字时标红提示；不改写用户输入，避免打到一半被截断
+const FIN_NUM = /^(?:\d+(?:\.\d*)?|\.\d+)$/;
+function markFinValid(el) {
+  const v = String(el.value || "").trim();
+  const bad = v !== "" && !FIN_NUM.test(v);
+  el.classList.toggle("invalid", bad);
+  return !bad;
+}
+
+// 输入即写入 savedFinals（按 uid），防抖保存；删除组后 lastRows 失效防错写
+let saveTimer;
+document.addEventListener("input", e => {
+  const t = e.target;
+  const card = t.closest ? t.closest(".group-card") : null;
+  if (t.matches && t.matches("textarea, .group-name") && card) {
+    // 精确标记是哪个组的哪个字段被改，合并时只用它去覆盖同名字段
+    stamp(card.dataset.uid + "." + (t.classList.contains("group-name") ? "name" : (t.id.charAt(0) === "p" ? "p" : "d")));
+    clearTimeout(saveTimer); saveTimer = setTimeout(save, 200);
+  }
+  if (t.classList && t.classList.contains("fin")) {
+    savedFinals[t.dataset.uid] = t.value;
+    editedFinals[t.dataset.uid] = true;
+    stamp(t.dataset.uid + ".fin");
+    markFinValid(t);
+    updateCmp();
+    clearTimeout(saveTimer); saveTimer = setTimeout(save, 200);
+  }
+});
+// 成绩框离开时自动规范为两位小数（如 90.5 → 90.50），与其它列格式统一
+document.addEventListener("change", e => {
+  if (!e.target.classList || !e.target.classList.contains("fin")) return;
+  if (!markFinValid(e.target)) {
+    // 非法内容保持原样，但明确告诉用户它不参与计算，避免以为填上了
+    toast("成绩需填数字，当前内容不会参与极值标记");
+    updateCmp();
+    clearTimeout(saveTimer); saveTimer = setTimeout(save, 200);
+    return;
+  }
+  const v = parseFloat(e.target.value);
+  if (!isNaN(v) && isFinite(v)) {
+    e.target.value = fmt(v);
+    savedFinals[e.target.dataset.uid] = e.target.value;
+    stamp(e.target.dataset.uid + ".fin");
+    updateCmp();
+    clearTimeout(saveTimer); saveTimer = setTimeout(save, 200);
+  }
+});
+
+// 误删保护：删组时存快照，可撤销恢复
+let lastDeleted = null;
+function undoDelete() {
+  if (!lastDeleted) return;
+  const d = lastDeleted;
+  lastDeleted = null;
+  // noSave=true：等墓碑清除、时间戳刷新后只推一次，避免其他人看到组先消失又出现
+  addGroup({ uid: d.uid, name: d.name, p: d.p, d: d.d }, true, d.index);
+  // 撤销删除：清墓碑并给各字段新时间戳，保证能重新合并回所有人的表
+  const now = Date.now();
+  delete deletedUids[d.uid];
+  [d.uid + ".name", d.uid + ".p", d.uid + ".d"].forEach(k => { fieldTs[k] = now; });
+  if (d.fin) { savedFinals[d.uid] = d.fin; fieldTs[d.uid + ".fin"] = now; }
+  if (d.edited) editedFinals[d.uid] = true;
+  save();
+  toast("已恢复");
+}
+
+document.addEventListener("click", e => {
+  if (e.target.classList && e.target.classList.contains("del")) {
+    const card = e.target.closest(".group-card");
+    if (card) {
+      lastDeleted = {
+        index: [...card.parentNode.children].indexOf(card),
+        uid: card.dataset.uid,
+        name: card.querySelector(".group-name").value,
+        p: card.querySelector("textarea[id^='p']").value,
+        d: card.querySelector("textarea[id^='d']").value,
+        fin: savedFinals[card.dataset.uid] || "",
+        edited: !!editedFinals[card.dataset.uid]
+      };
+      deletedUids[card.dataset.uid] = Date.now();
+      toastUndo("已删除「" + (lastDeleted.name || "组") + "」", undoDelete);
+    }
+    lastRows = null;
+    setTimeout(save, 0);
+  }
+});
+
+// 切后台/隐藏时立即落盘，防止防抖期间的数据丢失；回到前台立即拉取最新协作数据
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) { if (saveTimer) { clearTimeout(saveTimer); save(); } }
+  else if (roomCode) { pushCloud(); schedulePoll(0); }
+});
+
+// —— 云端协作：这一版是纯离线版，不含云端发布键与 SDK 引入 ——
+// cloud 恒为 null，页面自动走离线路径：本地保存、计算、复制、打印全部可用，
+// 多设备协作需要带云服务的线上版，本仓库不提供该配置。
+let cloud = null;
+
+let roomCode = null;
+let pollTimer = null;
+let pushTimer = null;
+let cloudBusy = false;
+let cloudFail = 0;   // 连续失败次数：达到阈值就判定协作不可用，别再高频重试打扰用户
+
+function myNick() {
+  let n = null;
+  try { n = localStorage.getItem("scoreNick"); } catch (e) {}
+  if (!n) {
+    n = "用户" + Math.random().toString(36).slice(2, 6).toUpperCase();
+    try { localStorage.setItem("scoreNick", n); } catch (e) {}
+  }
+  return n;
+}
+
+// 键序无关的规范化，用于比较本地与云端内容是否一致
+function canon(v) {
+  if (Array.isArray(v)) return v.map(canon);
+  if (v && typeof v === "object") {
+    const o = {};
+    Object.keys(v).sort().forEach(k => { o[k] = canon(v[k]); });
+    return o;
+  }
+  return v;
+}
+
+// 上次推送/应用的云端签名，避免无变化来回推
+let pushedSig = null;
+
+// —— 字段级合并：每个字段按各自时间戳取最新，组增删按墓碑/存在性合并 ——
+// 这是多人同时编辑不同组不再互相覆盖的核心
+function mergePayload(local, remote) {
+  const lt = (local && local.ts) || {}, rt = (remote && remote.ts) || {};
+  const ld = (local && local.deleted) || {}, rd = (remote && remote.deleted) || {};
+  const ts = Object.assign({}, lt, rt);
+  Object.keys(rt).forEach(k => { if ((lt[k] || 0) > (rt[k] || 0)) ts[k] = lt[k]; });
+  const deleted = Object.assign({}, ld, rd);
+  Object.keys(rd).forEach(k => { if ((ld[k] || 0) > (rd[k] || 0)) deleted[k] = ld[k]; });
+
+  const lmap = {}, rmap = {};
+  ((local && local.groups) || []).forEach(g => { lmap[g.uid] = g; });
+  ((remote && remote.groups) || []).forEach(g => { rmap[g.uid] = g; });
+  const uids = Object.keys(lmap).concat(Object.keys(rmap).filter(u => !lmap[u]));
+  const groups = [];
+  uids.forEach(uid => {
+    // 删除墓碑：本地已删的组，除非远端在删除后又改过它，否则不复活
+    const del = deleted[uid] || 0;
+    const changedAfter = Object.keys(ts).some(k => k.indexOf(uid + ".") === 0 && ts[k] > del);
+    // 与服务端一致：只要墓碑后没有新改动就不复活，不管本地/远端是否还残留该组
+    if (del && !changedAfter) return;
+    const l = lmap[uid] || {}, r = rmap[uid] || {};
+    const o = { uid };
+    ["name", "p", "d"].forEach(f => {
+      const k = uid + "." + f, lv = l[f] || "", rv = r[f] || "";
+      const lts = lt[k] || 0, rts = rt[k] || 0;
+      if (rts > lts) o[f] = rv;
+      else if (lts > rts) o[f] = lv;
+      // 时间戳相等时用确定规则（取字典序较大者），双方无论谁先谁后合并结果都一致，彻底避免来回翻转
+      else o[f] = (lv && rv) ? (lv > rv ? lv : rv) : (lv || rv);
+    });
+    groups.push(o);
+  });
+
+  const finals = {}, edited = {};
+  const fkeys = Object.keys((local && local.finals) || {}).concat(
+    Object.keys((remote && remote.finals) || {}).filter(u => !((local && local.finals) || {})[u]));
+  fkeys.forEach(uid => {
+    const del = deleted[uid] || 0;
+    const changedAfter = Object.keys(ts).some(k => k.indexOf(uid + ".") === 0 && ts[k] > del);
+    if (del && !changedAfter) return;
+    const k = uid + ".fin", lv = ((local && local.finals) || {})[uid], rv = ((remote && remote.finals) || {})[uid];
+    const le = !!((local && local.edited) || {})[uid], re = !!((remote && remote.edited) || {})[uid];
+    const lts = lt[k] || 0, rts = rt[k] || 0;
+    if (rts > lts) { finals[uid] = rv; edited[uid] = re; }
+    else if (lts > rts) { finals[uid] = lv; edited[uid] = le; }
+    else { finals[uid] = (lv && rv) ? (lv > rv ? lv : rv) : (lv || rv); edited[uid] = le || re; }
+  });
+  return { groups, finals, edited, ts, deleted };
+}
+
+let lastRemote = null; // 最近一次拉到的云端快照，推送前用它做字段合并
+
+async function pushCloud() {
+  if (!roomCode || !cloud) return;
+  clearTimeout(pushTimer);
+  pushTimer = setTimeout(async () => {
+    pushTimer = null;
+    // 房间可能在防抖期间被退出/切换，必须锁定发起时的房间，否则会推到空房间或别的房间
+    const code = roomCode;
+    if (!code || !cloud) return;
+    // 关键：推送前把云端最新值按字段合并进来，避免整表覆盖掉别人刚输的内容
+    const local = gatherState();
+    const payload = lastRemote ? mergePayload(local, lastRemote) : local;
+    const sig = JSON.stringify(canon(payload));
+    if (sig === pushedSig) return;
+    try {
+      const { error } = await cloud.database.rpc("save_score_sheet_v2", { p_code: code, p_data: payload, p_by: myNick() });
+      if (error) throw error;
+      pushedSig = sig;
+      lastRemote = payload; // 以自己推上去的合并结果作为新基准
+      cloudFail = 0;
+      renderCloudBar("ok", new Date().toISOString());
+      schedulePoll(500);
+    } catch (e) {
+      cloudFail++;
+      renderCloudBar(cloudFail >= 3 ? "dead" : "bad");
+      schedulePoll(2000);
+    }
+  }, 250);
+}
+
+async function pollCloud() {
+  if (!roomCode || !cloud || cloudBusy) return;
+  cloudBusy = true;
+  try {
+    const { data, error } = await cloud.database.rpc("get_score_sheet", { p_code: roomCode });
+    if (error) throw error;
+    if (!data) { cloudFail++; renderCloudBar(cloudFail >= 3 ? "dead" : "bad"); return; }
+    cloudFail = 0;
+    const remotePayload = data.data || {};
+    const remoteSig = JSON.stringify(canon(remotePayload));
+    lastRemote = remotePayload;
+    if (remoteSig === pushedSig) { renderCloudBar("ok", data.updated_at); return; }
+    // 录入页正在打原始分数时暂缓应用，避免逐字输入被打断（松手后 save 会推，下一轮再合）
+    const active = document.activeElement;
+    const inFin = active && active.classList && active.classList.contains("fin");
+    if (active && active.matches && active.matches("textarea, .group-name") && !inFin) {
+      renderCloudBar("ok", data.updated_at); return;
+    }
+    // 拉取后按字段合并：别人的改动生效，自己刚改的字段按时间戳保留，绝不整表覆盖
+    const local = gatherState();
+    let merged = mergePayload(local, remotePayload);
+    // 成绩框正在输入时，保留正在打的那一格和光标
+    const keep = inFin ? { uid: active.dataset.uid, value: active.value, start: active.selectionStart, end: active.selectionEnd } : null;
+    if (keep) merged = mergeRemoteIntoLocal(merged, keep);
+    applyRemoteState(merged, keep);
+    // 合并后内容和云端不同 → 把合并结果推上去，让其他人也看到
+    const mergedSig = JSON.stringify(canon(merged));
+    if (mergedSig !== remoteSig) { pushedSig = null; pushCloud(); }
+    else { pushedSig = remoteSig; renderCloudBar("ok", data.updated_at); }
+  } catch (e) {
+    // 连续失败说明不是偶发网络抖动（常见于当前域名没开协作服务），不要让用户以为在重连
+    cloudFail++;
+    renderCloudBar(cloudFail >= 3 ? "dead" : "bad");
+  } finally {
+    cloudBusy = false;
+  }
+}
+
+// 自适应轮询：前台 1.5 秒一拉，后台 8 秒省电；推送后 500ms 内加急拉取
+const POLL_FAST = 1500, POLL_SLOW = 8000;
+function schedulePoll(delay) {
+  clearTimeout(pollTimer);
+  pollTimer = setTimeout(async () => {
+    try { await pollCloud(); } catch (e) {}
+    if (roomCode) schedulePoll(document.hidden || cloudFail >= 3 ? POLL_SLOW : POLL_FAST);
+  }, delay);
+}
+function startPoll() { schedulePoll(200); }
+function stopPoll() { clearTimeout(pollTimer); pollTimer = null; }
+
+// 字段级合并：别人改的照单全收，只把自己正在输入的那一格成绩保留下来
+function mergeRemoteIntoLocal(s, keep) {
+  const finals = (s.finals && typeof s.finals === "object") ? Object.assign({}, s.finals) : {};
+  const edited = (s.edited && typeof s.edited === "object") ? Object.assign({}, s.edited) : {};
+  const ts = (s.ts && typeof s.ts === "object") ? Object.assign({}, s.ts) : {};
+  finals[keep.uid] = keep.value;
+  edited[keep.uid] = true;
+  // 正在输入的那一格必须刷新时间戳，否则服务端合并时会判成旧值、把本人输入覆盖掉
+  ts[keep.uid + ".fin"] = Date.now();
+  return Object.assign({}, s, { finals, edited, ts });
+}
+
+// 用云端内容重建页面（录入组 + 已填成绩 + 成绩表页）
+function applyRemoteState(s, keep) {
+  restoring = true;
+  try {
+    document.getElementById("groups").innerHTML = "";
+    savedFinals = (s.finals && typeof s.finals === "object") ? s.finals : {};
+    editedFinals = (s.edited && typeof s.edited === "object") ? s.edited : {};
+    // 必须同步时间戳/墓碑，否则本地 ts 不完整，下次推送会被服务端当成旧格式覆盖
+    fieldTs = (s.ts && typeof s.ts === "object") ? Object.assign({}, s.ts) : {};
+    deletedUids = (s.deleted && typeof s.deleted === "object") ? Object.assign({}, s.deleted) : {};
+    // 旧格式云端数据（无 ts）补齐基础时间戳，平滑过渡到字段级合并，避免首次推送退化覆盖丢数据
+    if (!s.ts) {
+      const base = Date.now() - 1000;
+      (s.groups || []).forEach(g => ["name", "p", "d"].forEach(f => { if (!fieldTs[g.uid + "." + f]) fieldTs[g.uid + "." + f] = base; }));
+      Object.keys(s.finals || {}).forEach(uid => { if (!fieldTs[uid + ".fin"]) fieldTs[uid + ".fin"] = base; });
+    }
+    (s.groups || []).forEach(g => addGroup(g));
+  } finally { restoring = false; }
+  pushedSig = JSON.stringify(canon(s));
+  renderResultPage();
+  // 重建后把焦点和光标位置还给用户，正在打的那一格不被打断
+  if (keep) {
+    const el = document.querySelector('#resultArea input.fin[data-uid="' + keep.uid + '"]');
+    if (el) {
+      try { el.setSelectionRange(keep.start, keep.end); } catch (e) {}
+      el.focus();
+    }
+  }
+}
+
+function genCode() {
+  const ab = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  let c = "";
+  for (let i = 0; i < 6; i++) c += ab[Math.floor(Math.random() * ab.length)];
+  return c;
+}
+
+async function createRoom() {
+  if (!cloud) { toast("协作需联网使用线上版"); return; }
+  roomCode = genCode();
+  const payload = gatherState();
+  try {
+    const { error } = await cloud.database.rpc("save_score_sheet_v2", { p_code: roomCode, p_data: payload, p_by: myNick() });
+    if (error) throw error;
+  } catch (e) {
+    roomCode = null;
+    toast("创建失败，请检查网络");
+    return;
+  }
+  try { localStorage.setItem("scoreRoom", roomCode); } catch (e) {}
+  // 记录已推送签名，避免首次轮询把刚创建的内容当新数据无意义重建一遍
+  pushedSig = JSON.stringify(canon(payload));
+  lastRemote = payload;
+  startPoll();
+  renderCloudBar("ok", new Date().toISOString());
+  toast("协作已创建，邀请码 " + roomCode);
+}
+
+async function joinRoom(codeArg) {
+  if (!cloud) { toast("协作需联网使用线上版"); return; }
+  const input = document.getElementById("roomInput");
+  const code = String(codeArg || (input ? input.value : "")).trim().toUpperCase();
+  if (!/^[A-Z0-9]{4,10}$/.test(code)) { toast("邀请码格式不对"); return; }
+  cloudBusy = true;
+  let row = null;
+  try {
+    const { data, error } = await cloud.database.rpc("get_score_sheet", { p_code: code });
+    cloudBusy = false;
+    if (error) throw error;
+    row = data;
+  } catch (e) {
+    cloudBusy = false;
+    toast("连接失败，请检查网络");
+    return;
+  }
+  if (!row) { toast("邀请码不存在"); return; }
+  const gs = gatherState().groups;
+  const localHasData = gs.some(g => (g.p || "").trim() || (g.d || "").trim());
+  if (localHasData && !confirm("加入协作将用云端内容覆盖当前页面内容，确定？")) return;
+  // 切换房间前取消待推送任务，防止把当前房间的内容推到新房间
+  clearTimeout(pushTimer); pushTimer = null;
+  roomCode = code;
+  try { localStorage.setItem("scoreRoom", code); } catch (e) {}
+  applyRemoteState(row.data || {});
+  startPoll();
+  renderCloudBar("ok", row.updated_at);
+  toast("已加入协作 " + code);
+}
+
+function exitRoom() {
+  stopPoll();
+  clearTimeout(pushTimer); pushTimer = null;
+  roomCode = null; pushedSig = null; lastRemote = null;
+  try { localStorage.removeItem("scoreRoom"); } catch (e) {}
+  renderCloudBar();
+  toast("已退出协作，本地数据保留");
+}
+
+function renderCloudBar(state, updatedAt) {
+  const bar = document.getElementById("cloudBar");
+  if (!bar) return;
+  if (!cloud) {
+    bar.innerHTML = '<div class="cloud-note">当前为离线文件模式，协作功能需联网使用线上版</div>';
+    return;
+  }
+  if (!roomCode) {
+    bar.innerHTML = '<input id="roomInput" placeholder="输入邀请码共同编辑" maxlength="10">'
+      + '<button class="btn btn-plain" onclick="joinRoom()">加入</button>'
+      + '<button class="btn btn-main" onclick="createRoom()">创建协作</button>'
+      + '<div class="cloud-note">把邀请码发给其他人，即可共同编辑同一份表格，成绩改动约 2 秒内同步给所有人</div>';
+    return;
+  }
+  const t = updatedAt ? new Date(updatedAt).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" }) : "";
+  const st = state === "dead" ? '<span class="cloud-bad">协作服务不可用</span>'
+    : state === "bad" ? '<span class="cloud-bad">连接中断，重试中</span>'
+    : state === "ok" ? '<span class="cloud-ok">已同步' + (t ? " " + t : "") + '</span>'
+    : '<span class="cloud-tag">连接中…</span>';
+  // 连续失败时给出可执行的解释，而不是让用户干等：多来自当前域名没开协作服务
+  const note = state === "dead"
+    ? "当前域名没有启用协作服务，录入、计算、复制、打印都不受影响，只是暂时无法与其他人的表合并。换回原先能协作的链接，或者联系管理员为这个域名开通协作后刷新页面即可。"
+    : "所有人共同编辑同一份表，每个字段按修改时间合并，后改的优先";
+  bar.innerHTML = '<span>协作房间 <span class="cloud-code">' + escapeHtml(roomCode) + '</span></span>' + st
+    + '<button class="btn btn-plain" onclick="exitRoom()">退出</button>'
+    + '<div class="cloud-note">' + note + '</div>';
+}
+
+async function initRoom() {
+  renderCloudBar();
+  let saved = null;
+  try { saved = localStorage.getItem("scoreRoom"); } catch (e) {}
+  if (!saved || !cloud) return;
+  roomCode = saved;
+  renderCloudBar();
+  cloudBusy = true;
+  try {
+    const { data, error } = await cloud.database.rpc("get_score_sheet", { p_code: saved });
+    cloudBusy = false;
+    if (error || !data) { roomCode = null; renderCloudBar(); return; }
+    applyRemoteState(data.data || {});
+    startPoll();
+    renderCloudBar("ok", data.updated_at);
+  } catch (e) {
+    cloudBusy = false;
+    roomCode = null;
+    renderCloudBar();
+  }
+}
+
+// 启动：有历史数据则恢复
+if (load()) {
+  toast("已恢复上次数据");
+} else {
+  addGroup();
+}
+initRoom();
+</script>
+</body>
+</html>
