@@ -32,6 +32,12 @@
 
 成绩表在移动端有个布局问题：八列比屏幕宽，横向拖动表格时会被判成翻页手势弹回录入页。处理办法是把成绩表容器和顶部标签栏排除在滑动判定之外，并取消表格 480px 的强制最小宽度，让八列在 390px 宽度下自适应挤进一屏。另外试过给首列做 `position: sticky`，实测 Chrome 在 `border-collapse` 表格里会把相邻单元格的边框和输入框背景画在钉住的单元格之上，滚动后组别列里透出成绩框虚线和聚焦色，换成 `border-collapse: separate` 也遮不干净，最后没用 sticky。
 
+## 全量检查修了什么
+
+最近一次全量检查把录入到打印的路径在真实浏览器里重跑了一遍，修掉两个真实缺陷。删除组这件事以前是坏的，删按钮自带 `onclick` 直接把卡片移出 DOM，冒泡到文档级处理函数时卡片已经脱离父节点，于是删除墓碑写不进去、撤销提示弹不出来，取 `parentNode.children` 算位置时还会抛 `TypeError`，表现是删掉的组在协作合并时可能被远端复活、而且撤销不了。现在由文档级处理器统一处理，先快照、写墓碑，最后才移除卡片。另一处是成绩列的取值，`parseFloat("9x")` 会得到 9，手动改成绩时混进字母会让这一组带着错误数值参与排名，现在改用和输入框一致的正则严格校验，非完整数字一律视为未填、名次显示「—」。
+
+同时补了无障碍语义：标签栏加 `role="tablist"` 与随切页同步的 `aria-selected`，两个页面加 `role="tabpanel"`，表格加 `aria-label` 与表头 `scope="col"`，组名与两个分数框、成绩框各带 `aria-label`，提示条改成 `role="status" aria-live="polite"`。这些不改变视觉效果。
+
 ## 目录结构
 
 ```text
@@ -43,7 +49,8 @@ music-score-counter/
 │  └─ README.md                    数据字段说明与替换时的约束
 ├─ tests/
 │  ├─ test.js                      18 条断言，抽内联脚本在 DOM stub 下跑真实函数
-│  └─ browser-check.mjs            19 项浏览器断言，需要本机 Chrome，找不到会跳过
+│  ├─ browser-check.mjs            19 项浏览器断言，需要本机 Chrome，找不到会跳过
+│  └─ full-check.mjs               45 项端到端场景检查，同样需要本机 Chrome
 ├─ docs/
 │  └─ images/
 │     ├─ input-page.png            录入页截图，五组数据已填
@@ -79,13 +86,19 @@ npm test
 
 也可以直接 `node tests/test.js`，效果一样。测试不依赖浏览器，它在 Node 里抽取出 HTML 的内联脚本，套一层最小的 DOM stub 后调用真实函数，覆盖去极值平均、名次并列、字段级合并、删除墓碑、组号生成、脏值解析、旧存档迁移和样例数据一致性。
 
-另有一条浏览器端回归，检查双页切换、滑动翻页、快捷键、成绩框标红、390 视口布局和打印样式：
+另有两条浏览器端检查。一条是快速回归，检查双页切换、滑动翻页、快捷键、成绩框标红、390 视口布局和打印样式：
 
 ```bash
 node tests/browser-check.mjs
 ```
 
-它自己找本机 Chrome（Playwright 缓存里的 Chrome for Testing 或系统安装的都行），也可以用 `CHROME=/path/to/chrome` 指定。找不到 Chrome 时脚本打印跳过并以 0 退出，所以在没有浏览器的 CI 环境里不会失败，但那一刻的浏览器断言确实没跑。
+一条是端到端场景检查，按用户实际操作的顺序跑一遍录入、删除撤销、清空、刷新恢复、脏值、XSS、百组规模、320 极窄视口和切页语义：
+
+```bash
+node tests/full-check.mjs
+```
+
+两个脚本都自己找本机 Chrome（Playwright 缓存里的 Chrome for Testing 或系统安装的都行），也可以用 `CHROME=/path/to/chrome` 指定。找不到 Chrome 时脚本打印跳过并以 0 退出，所以在没有浏览器的 CI 环境里不会失败，但那一刻的浏览器断言确实没跑。
 
 ## 运行结果
 
@@ -97,6 +110,7 @@ node tests/browser-check.mjs
 | 第 2 组 95 94 96 与 93 94 | 成绩默认 95.00，名次 1，极值标 max | 综合均分 94.33 |
 | 第 3 组 80 85 与 82 83 | 成绩默认 82.50，名次 5，极值标 min | 综合均分 82.50 |
 | `node tests/test.js` | 18 条断言 | 通过 18，失败 0，退出码 0 |
+| `node tests/full-check.mjs` | 45 项场景断言 | 通过 45，失败 0，退出码 0 |
 | 390×844 手机视口 | 八列单屏显示 | 页面横向溢出 0，表头不折行（`node tests/browser-check.mjs` 实测） |
 
 录入页的实际画面，五组数据填好后每组分数的个数会实时显示，超出 60~100 的分数字样标红提示。
@@ -107,7 +121,7 @@ node tests/browser-check.mjs
 
 ![成绩表](docs/images/result-table.png)
 
-同一份数据在 390×844 手机视口下的画面，七列自适应挤进一屏，`document.documentElement.scrollWidth` 与视口宽度都是 390，成绩表容器 `scrollWidth` 与 `clientWidth` 都是 366，也就是没有横向滚动。
+同一份数据在 390×844 手机视口下的画面，八列自适应挤进一屏，`document.documentElement.scrollWidth` 与视口宽度都是 390，成绩表容器 `scrollWidth` 与 `clientWidth` 都是 366，也就是没有横向滚动。
 
 ![手机视口成绩表](docs/images/result-mobile.png)
 

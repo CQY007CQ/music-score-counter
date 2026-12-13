@@ -2,8 +2,8 @@
   "name": "music-score-counter",
   "category": "web-app",
   "summary": "单文件音乐比赛计分器，音协均分与去极值综合均分，生成可复制可打印的统计表",
-  "result": "五组样例数据出五行成绩表，18 条断言全过，390 视口八列零横向溢出",
+  "result": "五组样例数据出五行成绩表，18 条逻辑断言与 45 项场景检查全过，390 视口八列零横向溢出",
   "entry": "src/music-score-counter.html",
   "test": "node tests/test.js",
-  "updated": "2026-12-11"
+  "updated": "2026-12-13"
 }
